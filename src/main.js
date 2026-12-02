@@ -3,7 +3,7 @@ import {
   initUI, toast, showHint, openFace, closeModal, togglePreview, rerenderPanel, updatePlus, deleteItem,
 } from './ui.js';
 import { store, rotateObject, emptyDoc } from './state.js';
-import { loadDraft, hasContent, startAutosave } from './persist.js';
+import { loadDraft, hasContent, startAutosave, flushNow } from './persist.js';
 import { initComments, updatePins } from './comments.js';
 import { isConfigured, fetchBooth, boothVersion } from './share.js';
 import { normalizeDoc } from './io.js';
@@ -76,9 +76,11 @@ if (isViewer) {
   })();
 }
 
-document.getElementById('new').addEventListener('click', () => {
+document.getElementById('new').addEventListener('click', async () => {
   const d = store.doc;
-  if ((d.walls.length || d.objects.length || d.doors.length || d.screens.length) && !window.confirm('Start a new booth? This clears the current booth (use Save first if you want to keep it as a file).')) return;
+  // a published booth is kept (with its latest edits) under "My booths"; anything else is lost unless saved to a file
+  if (d.share) await flushNow();
+  else if ((d.walls.length || d.objects.length || d.doors.length || d.screens.length) && !window.confirm('Start a new booth? This clears the current booth (use Save first if you want to keep it as a file).')) return;
   store.load(emptyDoc());
   store.setUi({ tool: 'select', selection: null, placing: null });
   engine.resetView();

@@ -261,3 +261,16 @@ body[data-mode="preview"] #tools { display: none; }
   #preview-bar { border-radius: 18px; gap: 6px 14px; padding: 8px 14px; font-size: 13px; bottom: 12px; text-align: center; }
   #preview-bar .toggle { flex: none; }
 }
+
+/* My booths */
+.bl { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 10px; max-height: 55vh; overflow: auto; }
+.bl-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.bl-main { min-width: 0; flex: 1 1 200px; }
+.bl-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bl-now { font-size: 11px; font-weight: 600; color: var(--accent); background: var(--accent-soft); padding: 2px 8px; border-radius: 999px; margin-left: 6px; }
+.bl-meta { font-size: 12.5px; color: var(--ink-2); margin-top: 2px; }
+.bl-cm.has { color: #b45309; font-weight: 600; }
+.bl-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.bl-btns .btn { text-decoration: none; padding: 6px 12px; font-size: 13px; }
+.bl-btns .btn[disabled] { opacity: .45; cursor: default; }
+.bl-btns a.btn { color: var(--ink); display: inline-flex; align-items: center; }

@@ -45,6 +45,32 @@ function snapshot() {
   return { ...doc, defaults: { ...doc.defaults, wallHeight: ui.newWallHeight }, images };
 }
 
+// ---- "My booths": a local library of every booth published from this browser ----
+// Each published booth keeps its own copy (latest working version, incl. its share link + edit key) so you can
+// switch projects and come back later. Stored in the same IndexedDB as the draft: `booth:<id>` = doc, `meta:<id>` = small summary.
+const metaOf = (d) => ({
+  id: d.share.id, name: d.name || 'Untitled booth', version: d.share.version ?? 1, publishedAt: d.share.publishedAt || null,
+  updatedAt: Date.now(), w: d.booth.w, d: d.booth.d,
+});
+
+export async function listBooths() {
+  try {
+    const all = await tx('readonly', (s) => s.getAll(IDBKeyRange.bound('meta:', 'meta:\uffff')));
+    return (all || []).sort((a, b) => b.updatedAt - a.updatedAt);
+  } catch { return []; }
+}
+export async function loadBooth(id) {
+  const d = await tx('readonly', (s) => s.get(`booth:${id}`));
+  return d ? normalizeDoc(d) : null;
+}
+export async function forgetBooth(id) {
+  await tx('readwrite', (s) => { s.delete(`booth:${id}`); s.delete(`meta:${id}`); });
+}
+
+let flushRef = async () => {};
+/** Write any pending autosave right now (call before swapping the working booth). */
+export const flushNow = () => flushRef();
+
 /** Save shortly after every committed change. onStatus('saving'|'saved'|'error'). */
 export function startAutosave(onStatus) {
   let timer = 0;
@@ -54,7 +80,14 @@ export function startAutosave(onStatus) {
     if (!dirty) return;
     dirty = false;
     onStatus('saving');
-    try { await tx('readwrite', (s) => s.put(snapshot(), KEY)); onStatus('saved'); } catch { onStatus('error'); }
+    try {
+      const snap = snapshot();
+      await tx('readwrite', (s) => {
+        s.put(snap, KEY);
+        if (snap.share?.id) { s.put(snap, `booth:${snap.share.id}`); s.put(metaOf(snap), `meta:${snap.share.id}`); }
+      });
+      onStatus('saved');
+    } catch { onStatus('error'); }
   };
   store.subscribe((meta) => {
     if (!meta.doc || meta.live) return; // skip mid-drag updates; end() emits a final one
@@ -63,7 +96,10 @@ export function startAutosave(onStatus) {
     clearTimeout(timer);
     timer = setTimeout(flush, DELAY);
   });
+  // a restored draft that was already published gets (re)listed under "My booths" even before the next edit
+  if (store.doc.share) { dirty = true; timer = setTimeout(flush, DELAY); }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
   window.addEventListener('pagehide', flush);
+  flushRef = flush;
   return flush;
 }

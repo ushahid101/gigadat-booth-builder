@@ -6,7 +6,8 @@ import {
 } from './state.js';
 import { readMediaFile, saveProject, loadProjectFile, exportPNG } from './io.js';
 import { mountThread, enabled as commentsEnabled, counts, targetKey, refresh as refreshComments } from './comments.js';
-import { isConfigured, publish, shareLink } from './share.js';
+import { isConfigured, publish, shareLink, listComments } from './share.js';
+import { listBooths, loadBooth, forgetBooth, flushNow, hasContent } from './persist.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -510,6 +511,72 @@ function openShare() {
 }
 export function closeModal() { $('#modal').classList.remove('open'); }
 
+// ---------------------------------------------------------------- My booths
+/** Every booth published from this browser: reopen it for editing, copy/view its link, see its open comments. */
+export async function openBooths() {
+  const body = $('#modal-body');
+  const head = `<div class="mh"><div><h2>My booths</h2><p>Booths you've published from this browser</p></div>
+    <button class="x" data-act="close-modal" aria-label="Close">✕</button></div>`;
+  body.innerHTML = `${head}<div class="sharebody"><p class="hint">Loading…</p></div>`;
+  $('#modal').classList.add('open');
+  await flushNow(); // make sure the booth you're working on is in the list with its latest edits
+  const items = await listBooths();
+  const current = store.doc.share?.id;
+  const rows = items.map((b) => `
+    <li class="bl-row" data-id="${esc(b.id)}">
+      <div class="bl-main">
+        <div class="bl-name">${esc(b.name)}${b.id === current ? ' <span class="bl-now">open now</span>' : ''}</div>
+        <div class="bl-meta">v${b.version}${b.publishedAt ? ` · published ${ago(b.publishedAt)}` : ''} · ${fmt(b.w)} × ${fmt(b.d)} ft · <span class="bl-cm">checking comments…</span></div>
+      </div>
+      <div class="bl-btns">
+        <button class="btn primary" data-bl="open" ${b.id === current ? 'disabled' : ''}>Open</button>
+        <button class="btn" data-bl="copy">Copy link</button>
+        <a class="btn" data-bl="view" href="${esc(shareLink(b.id))}" target="_blank" rel="noopener">View</a>
+        <button class="btn danger" data-bl="forget" title="Remove from this list (the published link keeps working)">Remove</button>
+      </div>
+    </li>`).join('');
+  body.innerHTML = `${head}<div class="sharebody">
+    ${items.length ? `<ul class="bl">${rows}</ul>` : '<p>Nothing here yet. When you click <b>Share → Publish booth</b>, the booth is added to this list.</p>'}
+    <p class="hint">Opening a booth loads your latest working copy, including edits you haven't published yet. This list lives in this browser only — use <b>Save</b> to keep a file as a backup.</p>
+  </div>`;
+  // open-comment counts, fetched in the background
+  for (const b of items) {
+    const el = body.querySelector(`.bl-row[data-id="${CSS.escape(b.id)}"] .bl-cm`);
+    if (!el || !isConfigured()) { if (el) el.textContent = 'sharing not set up'; continue; }
+    listComments(b.id).then((list) => {
+      const roots = (list || []).filter((c) => !c.parent_id);
+      const open = roots.filter((c) => !c.resolved).length;
+      el.textContent = open ? `${open} open comment${open > 1 ? 's' : ''}` : roots.length ? 'all comments resolved' : 'no comments yet';
+      el.classList.toggle('has', open > 0);
+    }).catch(() => { el.textContent = 'comments unavailable'; });
+  }
+  body.querySelector('.bl')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-bl]');
+    const row = e.target.closest('.bl-row');
+    if (!btn || !row) return;
+    const id = row.dataset.id, act = btn.dataset.bl;
+    if (act === 'copy') {
+      const link = shareLink(id);
+      try { await navigator.clipboard.writeText(link); } catch { const t = document.createElement('input'); t.value = link; document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); }
+      btn.textContent = 'Copied ✓';
+    } else if (act === 'forget') {
+      if (btn.dataset.sure !== '1') { btn.dataset.sure = '1'; btn.textContent = 'Sure? Click again'; return; }
+      await forgetBooth(id); openBooths();
+    } else if (act === 'open') {
+      const here = store.doc;
+      if (hasContent(here) && !here.share && !window.confirm('The booth you are working on has not been published or saved to a file, and it will be replaced. Open the other booth anyway?')) return;
+      const doc = await loadBooth(id);
+      if (!doc) { toast('That booth could not be loaded.'); return; }
+      store.load(doc);
+      store.setUi({ tool: 'select', selection: null, placing: null });
+      engine.resetView();
+      refreshComments();
+      closeModal();
+      toast(`Opened “${doc.name}”`);
+    }
+  });
+}
+
 // ---------------------------------------------------------------- events
 async function handleUpload(file) {
   const target = pendingUpload;
@@ -780,6 +847,7 @@ export function initUI(eng) {
   $('#save').onclick = () => saveProject();
   $('#png').onclick = () => exportPNG(engine);
   $('#share').onclick = openShare;
+  $('#mybooths').onclick = openBooths;
   $('#open').onclick = () => { $('#openfile').value = ''; $('#openfile').click(); };
   $('#openfile').addEventListener('change', async (e) => {
     const f = e.target.files[0];
