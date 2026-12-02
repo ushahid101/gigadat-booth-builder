@@ -41,11 +41,17 @@ async function uploadImage(path, dataUrl) {
   try {
     res = await fetch(`${base()}/storage/v1/object/booth-images/${path}`, {
       method: 'POST',
-      headers: headers({ 'Content-Type': blob.type || 'image/jpeg', 'x-upsert': 'true', 'cache-control': 'max-age=31536000' }),
+      headers: headers({ 'Content-Type': blob.type || 'image/jpeg', 'cache-control': 'max-age=31536000' }),
       body: blob,
     });
   } catch { throw new Error('Could not upload artwork. Check your connection.'); }
-  if (!res.ok) throw await failure(res);
+  if (res.ok) return;
+  // Image ids are unique, so "already exists" means an earlier (interrupted) publish uploaded this very file.
+  // (Overwrite mode, x-upsert, is avoided on purpose: it needs read access on storage that the policies don't grant.)
+  const text = await res.text();
+  if (res.status === 409 || /already exists|duplicate/i.test(text)) return;
+  let msg = ''; try { const j = JSON.parse(text); msg = j.message || j.error || ''; } catch { /* not json */ }
+  throw new Error(msg || `Upload failed (${res.status})`);
 }
 
 /**
